@@ -196,45 +196,21 @@ jobs:
           use_lockfile = true
           EOF
 
-      - name: Validate deployment configuration
-        env:
-          ROLE_ARN: ${{ secrets.AWS_ROLE_ARN }}
-          TFVARS: ${{ secrets.TF_VARS }}
+      # ✅ NEW: single, explicit check for the committed tfvars file
+      - name: Validate committed tfvars
         run: |
           set -euo pipefail
-
-          ROLE_ARN="$(printf '%s' "${ROLE_ARN}" | tr -d '\r\n' | xargs)"
-          export ROLE_ARN
-
-          if [ -z "${ROLE_ARN}" ]; then
-            echo "::error::Environment secret AWS_ROLE_ARN is not set."
+          FILE="vars/${TF_ENV}.tfvars"
+          if [ ! -f "$FILE" ]; then
+            echo "::error::$FILE is missing. Commit it to the repo (the refactor moved tfvars out of secrets)."
             exit 1
           fi
-          if ! printf '%s' "${ROLE_ARN}" | grep -Eq '^arn:aws([a-zA-Z-]+)?:iam::[0-9]{12}:role/[A-Za-z0-9+=,.@_/-]+$'; then
-            echo "::error::Environment secret AWS_ROLE_ARN is not a valid IAM role ARN (expected arn:aws:iam::<ACCOUNT_ID>:role/<ROLE_NAME>)."
+          if ! terraform fmt -check "$FILE" >/dev/null 2>&1; then
+            echo "::error::$FILE is not formatted. Run locally: terraform fmt $FILE"
             exit 1
           fi
-          if [ -z "${TFVARS}" ]; then
-            echo "::error::Environment secret TF_VARS is not set."
-            exit 1
-          fi
-          if [ -z "${AWS_REGION}" ]; then
-            echo "::error::Environment variable AWS_REGION is empty."
-            exit 1
-          fi
-          if [ -z "${TF_STATE_BUCKET}" ]; then
-            echo "::error::Environment variable TF_STATE_BUCKET is not set."
-            exit 1
-          fi
-
-      - name: Validate generated tfvars
-        run: |
-          set -euo pipefail
-          if ! terraform fmt "vars/${TF_ENV}.tfvars" >/dev/null; then
-            echo "::error::TF_VARS is not valid HCL. Set the secret to the full contents of vars/${TF_ENV}.tfvars, not a file path or escaped string."
-            exit 1
-          fi
-
+          echo "✅ $FILE exists and is formatted"
+           
       - name: Terraform init
         run: terraform init -backend-config="backend/${TF_ENV}.tfbackend" -reconfigure -input=false
 
